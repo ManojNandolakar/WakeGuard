@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, redirect, url_for, Response, session
+from flask import Flask, render_template, request, redirect, url_for, Response, session, send_file, abort
 import cv2
 import mediapipe as mp
 import numpy as np
@@ -8,15 +8,19 @@ import subprocess
 import time
 import platform
 import os
+import uuid
+import json
 from datetime import datetime
 import sqlite3
 import pywhatkit
 import threading
 
+import recording
+
 import serial
 
 try:
-    arduino = serial.Serial('/dev/cu.usbserial-1120', 9600)
+    arduino = serial.Serial('/dev/cu.usbmodem11201', 9600)
     time.sleep(2)
     print("✅ Arduino connected")
 except:
@@ -32,6 +36,39 @@ def get_db():
 
 app = Flask(__name__)
 app.secret_key = "secretkey"
+
+# ================= RECORDING =================
+recorder = recording.RecordingManager()
+
+WATCHDOG_TICK_SECONDS = 5.0
+_watchdog_thread = None
+_watchdog_stop = threading.Event()
+
+
+def start_watchdog(interval=WATCHDOG_TICK_SECONDS):
+    """Background safety net: finalizes recordings whose live-feed page went
+    silent (tab closed without beacon, network dropped, machine suspended)."""
+    global _watchdog_thread
+    if _watchdog_thread is not None and _watchdog_thread.is_alive():
+        return _watchdog_thread
+    _watchdog_stop.clear()
+
+    def loop():
+        while not _watchdog_stop.wait(interval):
+            try:
+                recorder.watchdog_tick()
+            except Exception as exc:
+                print("Watchdog tick failed:", repr(exc))
+
+    _watchdog_thread = threading.Thread(
+        target=loop, name="recording-watchdog", daemon=True)
+    _watchdog_thread.start()
+    return _watchdog_thread
+
+
+def stop_watchdog():
+    _watchdog_stop.set()
+
 
 def init_db():
     conn = get_db()
@@ -53,8 +90,18 @@ def init_db():
     )
     """)
 
+    # --- recording migration (existing rows are preserved untouched) ---
+    log_columns = [row[1] for row in cursor.execute("PRAGMA table_info(logs)").fetchall()]
+    if "session_id" not in log_columns:
+        cursor.execute("ALTER TABLE logs ADD COLUMN session_id TEXT")
+
+    cursor.execute(recording.RECORDINGS_SCHEMA_SQL)
+
     conn.commit()
     conn.close()
+
+    # resolve recordings left unfinished by a previous server run
+    recorder.recover_orphans()
 
 # ================= USER STORAGE =================
 users = {}
@@ -69,7 +116,7 @@ NO_FACE_TIME = 2
 PHONE_TIME = 2
 MIN_HAND_BOX = 25
 
-# ================= GLOBAL VARIABLES =================
+
 # ================= GLOBAL VARIABLES =================
 blink_count = 0
 closed_start = None
@@ -80,7 +127,7 @@ attention_score = 100
 alarm_active = False
 eye_closed_count = 0
 drive_time = 0
-stakeholder_number = "+918618986740"  # change this
+stakeholder_number = "+918660675730"  # change this
 last_sent_time = 0 
 motor_triggered = False
 motor_start_time = None
@@ -137,28 +184,73 @@ def send_async():
 
 
 #==========motor ========
+# SAFETY NOTE: this relay output is for the WakeGuard bench/demo prototype.
+# A two-second eye-closure signal is NOT sufficient evidence to engage a real
+# vehicle brake. Never connect this output to a real braking system without
+# independent safety engineering and hardware validation.
+_arduino_lock = threading.Lock()
+
+
+def send_arduino_command(command, action):
+    """Send one command over the existing Arduino connection.
+
+    Returns True only after the byte was written successfully. If the Arduino
+    is missing or disconnects mid-session, the connection is dropped so the
+    video loop keeps running without repeated write failures.
+    """
+    global arduino
+
+    if arduino is None:
+        return False
+
+    try:
+        with _arduino_lock:
+            arduino.write(command)
+        return True
+    except Exception as exc:
+        print("❌ Arduino write failed (%s):" % action, repr(exc))
+        try:
+            arduino.close()
+        except Exception:
+            pass
+        arduino = None
+        return False
+
+
 def turn_motor_on():
     global motor_triggered, motor_start_time
 
-    if not motor_triggered:
-        if arduino:
-            print("MOTOR ON SENT")
-            arduino.write(b'M')
+    if motor_triggered:
+        return False
 
-        motor_triggered = True
-        motor_start_time = time.time()
+    if not send_arduino_command(b'M', "motor on"):
+        print("MOTOR ON NOT SENT (Arduino unavailable)")
+        return False
+
+    print("MOTOR ON SENT")
+    motor_triggered = True
+    motor_start_time = time.time()
+    return True
 
 
 def turn_motor_off():
     global motor_triggered, motor_start_time
 
-    if motor_triggered:
-        if arduino:
-            print("MOTOR OFF SENT")
-            arduino.write(b'S')
+    if not motor_triggered:
+        return False
 
-        motor_triggered = False
-        motor_start_time = None
+    sent = send_arduino_command(b'S', "motor off")
+    if sent:
+        print("MOTOR OFF SENT")
+    else:
+        print("MOTOR OFF NOT SENT (Arduino unavailable)")
+
+    # The relay can no longer be considered engaged if the release could not
+    # be delivered. Clear the software latch either way so we never report a
+    # physical activation we cannot verify.
+    motor_triggered = False
+    motor_start_time = None
+    return sent
 
 # ================= SOUND CONTROL =================
 def start_alarm():
@@ -234,8 +326,28 @@ def compute_head_tilt(landmarks,w,h):
 
 
 # ================= VIDEO STREAM =================
-def generate_frames():
+def generate_frames(user=None, monitor_session_id=None):
+    """Stream generator used by /video_feed.
 
+    Delegates to the processing loop below and guarantees that the
+    recording is finalized and the camera released when the stream ends
+    or the client disconnects (GeneratorExit).
+    """
+    cap = cv2.VideoCapture(0)
+    state = {"recording_id": None, "start_attempted": False}
+    try:
+        for chunk in _process_frames(cap, user, monitor_session_id, state):
+            yield chunk
+    finally:
+        try:
+            if state["recording_id"] is not None:
+                recorder.stop(state["recording_id"], reason="stream-ended")
+        except Exception as exc:
+            print("Recording finalize on stream end failed:", repr(exc))
+        cap.release()
+
+
+def _process_frames(cap, user, monitor_session_id, state):
 
     global closed_start, no_face_start, yawn_start, phone_start, attention_score
     global blink_count, eye_closed_count, yawn_count, no_face_count, hand_distraction_count
@@ -243,10 +355,6 @@ def generate_frames():
     global eye_closed_state, yawn_state, hand_state, face_missing_state
     global drive_time
     global motor_triggered, motor_start_time
-
-    
-
-    cap = cv2.VideoCapture(0)
 
     start_time = time.time()
 
@@ -258,6 +366,15 @@ def generate_frames():
 
         frame = cv2.flip(frame,1)
         h,w,_ = frame.shape
+
+        if not state["start_attempted"] and user and monitor_session_id:
+            state["start_attempted"] = True
+            try:
+                state["recording_id"] = recorder.start(
+                    monitor_session_id, user, w, h,
+                    cap.get(cv2.CAP_PROP_FPS))
+            except Exception as exc:
+                print("Recording start failed:", repr(exc))
 
         rgb = cv2.cvtColor(frame,cv2.COLOR_BGR2RGB)
         timestamp = int(time.time()*1000)
@@ -366,10 +483,9 @@ def generate_frames():
 
                         if eye_closed_count > 5:
                             send_alert_message()
-
+                        
                         if eye_closed_count >= 7:
                             turn_motor_on()
-                        
 
                     status = "EYE CLOSED"
                     color = (0,0,255)
@@ -408,15 +524,13 @@ def generate_frames():
             start_alarm()
 
             # 🔴 LED ON
-            if arduino:
-                arduino.write(b'1')
+            send_arduino_command(b'1', "LED on")
 
         else:
             stop_alarm()
 
             # ⚫ LED OFF
-            if arduino:
-                arduino.write(b'0')
+            send_arduino_command(b'0', "LED off")
 
         cv2.putText(frame,status,(30,60),cv2.FONT_HERSHEY_SIMPLEX,1,color,3)
 
@@ -437,6 +551,9 @@ def generate_frames():
         if motor_triggered and motor_start_time:
             if time.time() - motor_start_time > 2:
                 turn_motor_off()
+
+        if state["recording_id"] is not None:
+            recorder.write_frame(state["recording_id"], frame)
 
         ret,buffer=cv2.imencode('.jpg',frame)
         frame=buffer.tobytes()
@@ -488,6 +605,7 @@ def login():
         if name in users and users[name] == password:
 
             session["user"] = name
+            session["monitor_session_id"] = uuid.uuid4().hex
 
             now = datetime.now()
             login_time = now.strftime("%H:%M:%S")
@@ -536,8 +654,64 @@ def live_feed():
 
 @app.route("/video_feed")
 def video_feed():
-    return Response(generate_frames(),
+    return Response(generate_frames(session.get("user"), session.get("monitor_session_id")),
                     mimetype='multipart/x-mixed-replace; boundary=frame')
+
+
+@app.route("/recording/heartbeat", methods=["POST"])
+def recording_heartbeat():
+    """Keeps an active recording alive while the live-feed page is open."""
+    if "user" not in session:
+        return {"ok": False}, 401
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    received_session_id = data.get("session_id")
+    if not received_session_id or received_session_id != session.get("monitor_session_id"):
+        return {"ok": False}, 403
+    return {"ok": bool(recorder.touch_heartbeat(received_session_id))}, 200
+
+
+@app.route("/recording/stop", methods=["POST"])
+def recording_stop():
+    """Called via navigator.sendBeacon when the page is being closed."""
+    if "user" not in session:
+        return ("", 401)
+    data = request.get_json(silent=True)
+    if data is None:  # sendBeacon may deliver the body as text/plain
+        try:
+            data = json.loads(request.get_data(as_text=True) or "{}")
+        except ValueError:
+            data = {}
+    if not isinstance(data, dict):
+        data = {}
+    received_session_id = (data or {}).get("session_id")
+    if not received_session_id or received_session_id != session.get("monitor_session_id"):
+        return ("", 403)
+    recorder.stop_active_for_session(received_session_id, reason="pagehide")
+    return ("", 204)
+
+
+@app.route("/download_recording/<int:recording_id>")
+def download_recording(recording_id):
+    """Serve a finalized recording to its owner only."""
+    if "user" not in session:
+        return redirect(url_for("login"))
+
+    rec = recorder.get(recording_id)
+    if rec is None:
+        abort(404)
+    if rec["username"] != session["user"]:
+        abort(403)
+    if rec["status"] != "completed":
+        abort(404)
+
+    path = recorder.recording_path(rec)
+    if path is None:
+        abort(404)
+
+    return send_file(path, as_attachment=True,
+                     download_name=recorder.download_name_for(rec))
 
 
 
@@ -556,6 +730,11 @@ def logout():
     if "user" in session:
 
         username = session["user"]
+        monitor_session_id = session.get("monitor_session_id")
+
+        # finalize any recording that is still running before logging
+        if monitor_session_id:
+            recorder.stop_active_for_session(monitor_session_id, reason="logout")
 
         now = datetime.now()
         logout_time = now.strftime("%H:%M:%S")
@@ -575,8 +754,9 @@ def logout():
             blink_count,
             eye_closed_count,
             yawn_count,
-            no_face_count
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            no_face_count,
+            session_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             username,
             login_date,
@@ -588,10 +768,23 @@ def logout():
             eye_closed_count,
             yawn_count,
             no_face_count,
+            monitor_session_id,
         ))
+
+        log_id = cursor.lastrowid
+
+        # link every recording of this monitoring session to its log row
+        if monitor_session_id:
+            cursor.execute("""
+            UPDATE recordings
+            SET log_id = ?
+            WHERE session_id = ? AND log_id IS NULL
+            """, (log_id, monitor_session_id))
 
         conn.commit()
         conn.close()
+
+        session.pop("monitor_session_id", None)
     # reset counters
     blink_count = 0
     eye_closed_count=0
@@ -624,8 +817,25 @@ def logs():
 
     conn.close()
 
-    return render_template("logs.html", data=data)
+    recordings_by_session = {}
+    recording_cells = {}
+    for row in data:
+        session_id = row["session_id"]
+        if session_id and session_id not in recordings_by_session:
+            recordings_by_session[session_id] = recorder.list_for_session(session_id)
+        recordings = recordings_by_session.get(session_id) or []
+        cell = recording.recording_log_cell(recordings)
+        if cell["completed"]:
+            rows_by_id = {rec["id"]: rec for rec in recordings}
+            cell["completed"] = [
+                entry for entry in cell["completed"]
+                if recorder.recording_path(rows_by_id[entry["id"]]) is not None
+            ]
+        recording_cells[row["id"]] = cell
+
+    return render_template("logs.html", data=data, recording_cells=recording_cells)
 
 if __name__ == "__main__":
     init_db()
+    start_watchdog()
     app.run(debug=True, use_reloader=False)

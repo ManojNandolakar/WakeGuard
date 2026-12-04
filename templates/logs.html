@@ -129,6 +129,7 @@ background:#f2f2f2;
 <th>Eye Closed</th>
 <th>Yawn</th>
 <th>No Face</th>
+<th>Recording</th>
 </tr>
 
 {% for row in data %}
@@ -143,6 +144,15 @@ background:#f2f2f2;
 <td>{{row["eye_closed_count"]}}</td>
 <td>{{row["yawn_count"]}}</td>
 <td>{{row["no_face_count"]}}</td>
+<td>
+{% set cell = recording_cells.get(row["id"]) %}
+{% if cell and cell["completed"] %}
+{% for rec in cell["completed"] %}<a href="{{ url_for('download_recording', recording_id=rec['id']) }}">{{ rec["download_label"] }}</a>{% if not loop.last %}<br>{% endif %}{% endfor %}
+{% if cell["processing"] %}<br><small>Processing…</small>{% endif %}
+{% elif cell and cell["processing"] %}Processing
+{% elif cell and cell["failed"] %}Failed
+{% else %}Not Available{% endif %}
+</td>
 </tr>
 {% endfor %}
 

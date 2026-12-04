@@ -246,7 +246,7 @@ def generate_frames():
 
     
 
-    cap = cv2.VideoCapture(0)
+    cap = cv2.VideoCapture("http://10.185.11.248:8080/video")
 
     start_time = time.time()
 

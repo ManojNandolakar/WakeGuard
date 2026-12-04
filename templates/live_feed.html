@@ -103,6 +103,40 @@ border-radius:10px;
 <img src="/video_feed" width="90%">
 <br><br>
 
+{% if session.get('monitor_session_id') %}
+<script>
+(function () {
+    var sessionId = "{{ session.get('monitor_session_id') }}";
+    var heartbeatUrl = "{{ url_for('recording_heartbeat') }}";
+    var stopUrl = "{{ url_for('recording_stop') }}";
+    var payload = JSON.stringify({ session_id: sessionId });
+
+    // heartbeat while this page is open: keeps the server-side recording alive
+    setInterval(function () {
+        fetch(heartbeatUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: payload
+        }).catch(function () {});
+    }, 5000);
+
+    // best-effort instant stop when the tab is closed or the page is left
+    window.addEventListener("pagehide", function () {
+        if (navigator.sendBeacon) {
+            navigator.sendBeacon(stopUrl, new Blob([payload], { type: "text/plain" }));
+        } else {
+            fetch(stopUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: payload,
+                keepalive: true
+            }).catch(function () {});
+        }
+    });
+})();
+</script>
+{% endif %}
+
 
 </body>
 </html>

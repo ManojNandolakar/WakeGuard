@@ -1,0 +1,29 @@
+cat > .gitignore <<'EOF'
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.env
+
+# macOS
+.DS_Store
+
+# Databases and local data
+*.db
+PyWhatKit_DB.txt
+
+# Backups
+backups/
+
+# Recordings and video files
+recordings/
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+*.m4v
+
+# IDE
+.vscode/
+EOF
