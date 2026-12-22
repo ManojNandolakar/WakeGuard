@@ -6,7 +6,7 @@
 <title>Dashboard</title>
 
 <!-- Font Awesome for icons -->
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-pVfD3YF7ku/df/..." crossorigin="anonymous" referrerpolicy="no-referrer" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
 
 <style>
 /* Reset */
@@ -255,9 +255,9 @@ nav ul li a:hover {
 </div>
 
 <div class="video-box">
-    <h1>Nigth vision view</h1>
-    <video width="100%" controls>
-        <source src="{{ url_for('static', filename='images/night.mp4') }}" type="video/mp4">
+    <h1>Night vision view</h1>
+    <video width="100%" controls playsinline preload="metadata">
+        <source src="{{ url_for('static', filename='videos/night_web.mp4') }}" type="video/mp4">
         Your browser does not support the video tag.
     </video>
 </div>

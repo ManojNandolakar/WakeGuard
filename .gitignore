@@ -1,4 +1,3 @@
-cat > .gitignore <<'EOF'
 # Python
 __pycache__/
 *.py[cod]
@@ -15,7 +14,7 @@ PyWhatKit_DB.txt
 # Backups
 backups/
 
-# Recordings and video files
+# Recordings and large raw video files
 recordings/
 *.mp4
 *.mov
@@ -24,6 +23,13 @@ recordings/
 *.webm
 *.m4v
 
+# Allow compressed web demo video
+!static/videos/night_web.mp4
+
+# Exclude unused local images
+static/images/Kanishka*.png
+static/images/Khushi*.png
+static/images/Shama*.png
+
 # IDE
 .vscode/
-EOF

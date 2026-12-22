@@ -1,0 +1,6 @@
+# Optional dependencies for local desktop webcam, MediaPipe server-side mode,
+# WhatsApp alerts, and Arduino hardware integration.
+-r requirements.txt
+mediapipe>=0.10.20
+pywhatkit>=5.4
+sounddevice>=0.5.0

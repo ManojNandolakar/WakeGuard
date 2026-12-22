@@ -1,33 +1,47 @@
-from flask import Flask, render_template, request, redirect, url_for, Response, session, send_file, abort
+from flask import Flask, render_template, request, redirect, url_for, Response, session, send_file, abort, jsonify
+from werkzeug.security import generate_password_hash, check_password_hash
 import cv2
-import mediapipe as mp
+try:
+    import mediapipe as mp
+except Exception:
+    mp = None
 import numpy as np
 import time
 import math
 import subprocess
-import time
 import platform
 import os
 import uuid
 import json
 from datetime import datetime
 import sqlite3
-import pywhatkit
+try:
+    import pywhatkit
+except Exception:
+    pywhatkit = None
 import threading
 
 import recording
 
-import serial
-
 try:
-    arduino = serial.Serial('/dev/cu.usbmodem11201', 9600)
-    time.sleep(2)
-    print("✅ Arduino connected")
-except:
-    arduino = None
-    print("❌ Arduino not connected")
+    import serial
+except Exception:
+    serial = None
+
+IS_CLOUD = bool(os.environ.get("RENDER") or os.environ.get("FLASK_ENV") == "production")
+
+arduino = None
+if serial is not None and not IS_CLOUD:
+    try:
+        arduino = serial.Serial('/dev/cu.usbmodem11201', 9600)
+        time.sleep(2)
+        print("✅ Arduino connected")
+    except Exception:
+        arduino = None
+        print("❌ Arduino not connected")
 
 DATABASE = "driver_monitoring.db"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 def get_db():
     conn = sqlite3.connect(DATABASE)
@@ -35,7 +49,7 @@ def get_db():
     return conn
 
 app = Flask(__name__)
-app.secret_key = "secretkey"
+app.secret_key = os.environ.get("SECRET_KEY", "secretkey")
 
 # ================= RECORDING =================
 recorder = recording.RecordingManager()
@@ -75,6 +89,14 @@ def init_db():
     cursor = conn.cursor()
 
     cursor.execute("""
+    CREATE TABLE IF NOT EXISTS users (
+        username TEXT PRIMARY KEY,
+        password_hash TEXT NOT NULL,
+        created_at TEXT
+    )
+    """)
+
+    cursor.execute("""
     CREATE TABLE IF NOT EXISTS logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT,
@@ -105,6 +127,42 @@ def init_db():
 
 # ================= USER STORAGE =================
 users = {}
+login_time = None
+login_date = None
+alarm_process = None
+running = False
+_session_stats = {}
+_session_stats_lock = threading.Lock()
+
+
+def _verify_user(name, password):
+    if name in users and users[name] == password:
+        return True
+    try:
+        conn = get_db()
+        row = conn.execute(
+            "SELECT password_hash FROM users WHERE username = ?", (name,)
+        ).fetchone()
+        conn.close()
+        if row and check_password_hash(row["password_hash"], password):
+            return True
+    except sqlite3.Error:
+        pass
+    return False
+
+
+def _user_exists(name):
+    if name in users:
+        return True
+    try:
+        conn = get_db()
+        row = conn.execute(
+            "SELECT 1 FROM users WHERE username = ?", (name,)
+        ).fetchone()
+        conn.close()
+        return row is not None
+    except sqlite3.Error:
+        return False
 
 # ================= MODEL CONFIG =================
 EAR_THRESHOLD = 0.23
@@ -154,6 +212,9 @@ alert_sent = False
 def send_alert_message():
 
     global last_sent_time
+
+    if pywhatkit is None or IS_CLOUD:
+        return
 
     if time.time() - last_sent_time < 30:
         return
@@ -255,45 +316,62 @@ def turn_motor_off():
 # ================= SOUND CONTROL =================
 def start_alarm():
     global alarm_process, alarm_active
-    global alarm_active
     if not alarm_active:
-        alarm_process = subprocess.Popen(["afplay", "alarm.wav"])
         alarm_active = True
+        if platform.system() == "Darwin" and not IS_CLOUD:
+            try:
+                alarm_process = subprocess.Popen(["afplay", "alarm.wav"])
+            except Exception:
+                alarm_process = None
 
 def stop_alarm():
     global alarm_process, alarm_active
-    global alarm_active
-    if alarm_active and alarm_process:
-        alarm_process.terminate()
-        alarm_process = None
+    if alarm_active:
+        if alarm_process:
+            try:
+                alarm_process.terminate()
+            except Exception:
+                pass
+            alarm_process = None
         alarm_active = False
 
 
-# ================= MEDIAPIPE SETUP =================
-BaseOptions = mp.tasks.BaseOptions
-VisionRunningMode = mp.tasks.vision.RunningMode
+# ================= MEDIAPIPE SETUP (lazy for low-RAM cloud deploys) =================
+landmarker = None
+hand_landmarker = None
 
-FaceLandmarker = mp.tasks.vision.FaceLandmarker
-FaceLandmarkerOptions = mp.tasks.vision.FaceLandmarkerOptions
 
-face_options = FaceLandmarkerOptions(
-    base_options=BaseOptions(model_asset_path="face_landmarker.task"),
-    running_mode=VisionRunningMode.VIDEO,
-    num_faces=1
-)
+def _ensure_landmarkers():
+    global landmarker, hand_landmarker
+    if mp is None:
+        return False
+    if landmarker is not None and hand_landmarker is not None:
+        return True
 
-landmarker = FaceLandmarker.create_from_options(face_options)
+    BaseOptions = mp.tasks.BaseOptions
+    VisionRunningMode = mp.tasks.vision.RunningMode
 
-HandLandmarker = mp.tasks.vision.HandLandmarker
-HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
+    if landmarker is None:
+        face_options = mp.tasks.vision.FaceLandmarkerOptions(
+            base_options=BaseOptions(
+                model_asset_path=os.path.join(BASE_DIR, "face_landmarker.task")
+            ),
+            running_mode=VisionRunningMode.VIDEO,
+            num_faces=1
+        )
+        landmarker = mp.tasks.vision.FaceLandmarker.create_from_options(face_options)
 
-hand_options = HandLandmarkerOptions(
-    base_options=BaseOptions(model_asset_path="hand_landmarker.task"),
-    running_mode=VisionRunningMode.VIDEO,
-    num_hands=2
-)
+    if hand_landmarker is None:
+        hand_options = mp.tasks.vision.HandLandmarkerOptions(
+            base_options=BaseOptions(
+                model_asset_path=os.path.join(BASE_DIR, "hand_landmarker.task")
+            ),
+            running_mode=VisionRunningMode.VIDEO,
+            num_hands=2
+        )
+        hand_landmarker = mp.tasks.vision.HandLandmarker.create_from_options(hand_options)
 
-hand_landmarker = HandLandmarker.create_from_options(hand_options)
+    return True
 
 LEFT_EYE = [33,160,158,133,153,144]
 RIGHT_EYE = [362,385,387,263,373,380]
@@ -333,6 +411,10 @@ def generate_frames(user=None, monitor_session_id=None):
     recording is finalized and the camera released when the stream ends
     or the client disconnects (GeneratorExit).
     """
+    if landmarker is None or hand_landmarker is None:
+        if not _ensure_landmarkers():
+            return
+
     cap = cv2.VideoCapture(0)
     state = {"recording_id": None, "start_attempted": False}
     try:
@@ -563,6 +645,70 @@ def _process_frames(cap, user, monitor_session_id, state):
 
 # ================= ROUTES =================
 
+@app.route("/health")
+def health():
+    return jsonify({"status": "ok"}), 200
+
+
+@app.route("/alarm.wav")
+def alarm_audio():
+    path = os.path.join(BASE_DIR, "alarm.wav")
+    if not os.path.isfile(path):
+        abort(404)
+    return send_file(path, mimetype="audio/wav")
+
+
+@app.route("/models/<filename>")
+def model_asset(filename):
+    allowed = {"face_landmarker.task", "hand_landmarker.task"}
+    if filename not in allowed:
+        abort(404)
+    path = os.path.join(BASE_DIR, filename)
+    if not os.path.isfile(path):
+        abort(404)
+    response = send_file(path, mimetype="application/octet-stream")
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
+@app.route("/api/session_stats", methods=["POST"])
+def api_session_stats():
+    """Persist browser-computed live monitoring metrics for the active session."""
+    if "user" not in session:
+        return jsonify({"ok": False}), 401
+    data = request.get_json(silent=True)
+    if data is None:
+        try:
+            data = json.loads(request.get_data(as_text=True) or "{}")
+        except ValueError:
+            data = {}
+    if not isinstance(data, dict):
+        return jsonify({"ok": False}), 400
+
+    monitor_session_id = session.get("monitor_session_id")
+    if not monitor_session_id:
+        monitor_session_id = uuid.uuid4().hex
+        session["monitor_session_id"] = monitor_session_id
+
+    def _safe_int(val):
+        try:
+            return max(0, int(val))
+        except (TypeError, ValueError):
+            return 0
+
+    stats = {
+        "blink_count": _safe_int(data.get("blink_count")),
+        "eye_closed_count": _safe_int(data.get("eye_closed_count")),
+        "yawn_count": _safe_int(data.get("yawn_count")),
+        "no_face_count": _safe_int(data.get("no_face_count")),
+        "hand_distraction_count": _safe_int(data.get("hand_distraction_count")),
+        "drive_time": _safe_int(data.get("drive_time")),
+    }
+    with _session_stats_lock:
+        _session_stats[monitor_session_id] = stats
+    return jsonify({"ok": True}), 200
+
+
 @app.route("/")
 def home():
     return redirect(url_for("login"))
@@ -574,18 +720,27 @@ def signup():
 
     if request.method == "POST":
 
-        name = request.form["name"]
+        name = request.form["name"].strip()
         password = request.form["password"]
         repassword = request.form["repassword"]
 
-        if name in users:
+        if not name or not password:
+            message = "Username and password are required!"
+
+        elif _user_exists(name):
             message = "Username already exists!"
 
         elif password != repassword:
             message = "Passwords do not match!"
 
         else:
-            users[name] = password
+            conn = get_db()
+            conn.execute(
+                "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
+                (name, generate_password_hash(password), datetime.now().isoformat(timespec="seconds"))
+            )
+            conn.commit()
+            conn.close()
             return redirect(url_for("login"))
 
     return render_template("signup.html", message=message)
@@ -599,10 +754,10 @@ def login():
 
     if request.method == "POST":
 
-        name = request.form["name"]
+        name = request.form["name"].strip()
         password = request.form["password"]
 
-        if name in users and users[name] == password:
+        if _verify_user(name, password):
 
             session["user"] = name
             session["monitor_session_id"] = uuid.uuid4().hex
@@ -610,6 +765,8 @@ def login():
             now = datetime.now()
             login_time = now.strftime("%H:%M:%S")
             login_date = now.strftime("%Y-%m-%d")
+            session["login_time"] = login_time
+            session["login_date"] = login_date
 
             return redirect(url_for("dashboard"))
 
@@ -650,7 +807,9 @@ def video():
 
 @app.route("/live_feed")
 def live_feed():
-    return render_template("live_feed.html")
+    if "user" not in session:
+        return redirect(url_for("login"))
+    return render_template("live_feed.html", is_cloud=IS_CLOUD)
 
 @app.route("/video_feed")
 def video_feed():
@@ -739,6 +898,19 @@ def logout():
         now = datetime.now()
         logout_time = now.strftime("%H:%M:%S")
         logout_date = now.strftime("%Y-%m-%d")
+        effective_login_time = session.get("login_time") or login_time or logout_time
+        effective_login_date = session.get("login_date") or login_date or logout_date
+
+        browser_stats = None
+        if monitor_session_id:
+            with _session_stats_lock:
+                browser_stats = _session_stats.pop(monitor_session_id, None)
+
+        final_blink = browser_stats["blink_count"] if browser_stats else blink_count
+        final_eye_closed = browser_stats["eye_closed_count"] if browser_stats else eye_closed_count
+        final_yawn = browser_stats["yawn_count"] if browser_stats else yawn_count
+        final_no_face = browser_stats["no_face_count"] if browser_stats else no_face_count
+        final_drive_time = browser_stats["drive_time"] if browser_stats else drive_time
 
         conn = get_db()
         cursor = conn.cursor()
@@ -759,15 +931,15 @@ def logout():
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             username,
-            login_date,
-            login_time,
+            effective_login_date,
+            effective_login_time,
             logout_date,
             logout_time,
-            drive_time,
-            blink_count,
-            eye_closed_count,
-            yawn_count,
-            no_face_count,
+            final_drive_time,
+            final_blink,
+            final_eye_closed,
+            final_yawn,
+            final_no_face,
             monitor_session_id,
         ))
 
@@ -785,6 +957,8 @@ def logout():
         conn.close()
 
         session.pop("monitor_session_id", None)
+        session.pop("login_time", None)
+        session.pop("login_date", None)
     # reset counters
     blink_count = 0
     eye_closed_count=0

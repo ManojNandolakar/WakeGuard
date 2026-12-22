@@ -1,29 +1,28 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-<title>Driver Monitoring Live Feed</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WakeGuard - Live Monitoring</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
 <style>
-/* Reset */
 * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
-    font-family: 'Segoe UI', sans-serif;
+    font-family: 'Segoe UI', system-ui, sans-serif;
 }
 
-body{
-font-family:Arial;
-text-align:center;
-background:#111;
-color:white;
+body {
+    background: #0d1117;
+    color: #f0f6fc;
+    min-height: 100vh;
 }
 
-/* Top Navigation */
 nav {
     width: 100%;
     background-color: #ffffff;
-    box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    box-shadow: 0 4px 8px rgba(0,0,0,0.12);
     position: sticky;
     top: 0;
     z-index: 1000;
@@ -44,25 +43,27 @@ nav .logo img {
     height: 55px;
     border-radius: 8px;
     margin: 5px;
+    object-fit: contain;
 }
 
 nav ul {
     display: flex;
     list-style: none;
-    gap: 30px;
+    gap: 20px;
+    flex-wrap: wrap;
 }
 
 nav ul li a {
     text-decoration: none;
     color: #333;
     font-weight: 500;
-    font-size: 16px;
-    transition: 0.3s;
+    font-size: 15px;
+    transition: 0.2s;
     padding: 8px 12px;
     border-radius: 8px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
 }
 
 nav ul li a:hover {
@@ -70,25 +71,219 @@ nav ul li a:hover {
     color: white;
 }
 
-img{
-border:5px solid white;
-border-radius:10px;
+.page {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 24px 20px 40px;
+}
+
+.header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.header h1 {
+    font-size: 24px;
+    font-weight: 600;
+}
+
+.badge {
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    background: #21262d;
+    color: #c9d1d9;
+}
+
+.badge.ok { background: #165c26; color: #7ee787; }
+.badge.warn { background: #6e4600; color: #f2cc60; }
+.badge.danger { background: #7a1b1b; color: #ffa198; }
+
+.controls {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+}
+
+button.ctrl {
+    border: none;
+    border-radius: 8px;
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: opacity 0.2s, transform 0.1s;
+}
+
+button.ctrl:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+button.ctrl:active:not(:disabled) {
+    transform: scale(0.98);
+}
+
+.btn-start { background: #238636; color: #fff; }
+.btn-stop { background: #da3633; color: #fff; }
+.btn-rec { background: #1f6feb; color: #fff; }
+.btn-rec.recording { background: #d29922; color: #0d1117; }
+.btn-mute { background: #30363d; color: #f0f6fc; }
+
+.grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+
+.stage {
+    position: relative;
+    background: #161b22;
+    border: 2px solid #30363d;
+    border-radius: 14px;
+    overflow: hidden;
+    aspect-ratio: 4 / 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.stage video {
+    display: none;
+}
+
+.stage canvas {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 24px;
+    text-align: center;
+    color: #8b949e;
+    background: rgba(13, 17, 23, 0.92);
+}
+
+.placeholder i {
+    font-size: 46px;
+    color: #4facfe;
+}
+
+.sidebar {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 14px;
+    padding: 18px;
+}
+
+.score-wrap {
+    margin-bottom: 18px;
+}
+
+.score-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 14px;
+    margin-bottom: 6px;
+}
+
+.score-bar {
+    height: 14px;
+    background: #21262d;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.score-fill {
+    height: 100%;
+    width: 100%;
+    background: #2ea043;
+    transition: width 0.2s, background-color 0.2s;
+}
+
+.metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.metric {
+    background: #0d1117;
+    border: 1px solid #21262d;
+    border-radius: 10px;
+    padding: 12px;
+    text-align: left;
+}
+
+.metric .k {
+    font-size: 12px;
+    color: #8b949e;
+    margin-bottom: 4px;
+}
+
+.metric .v {
+    font-size: 20px;
+    font-weight: 700;
+    color: #f0f6fc;
+}
+
+.note {
+    margin-top: 16px;
+    font-size: 12px;
+    color: #8b949e;
+    line-height: 1.5;
+}
+
+#errorBox {
+    display: none;
+    margin-bottom: 14px;
+    padding: 12px 16px;
+    border-radius: 8px;
+    background: #491616;
+    border: 1px solid #f85149;
+    color: #ffa198;
+    font-size: 14px;
+}
+
+@media (max-width: 900px) {
+    .grid {
+        grid-template-columns: 1fr;
+    }
+    nav {
+        flex-direction: column;
+        padding: 10px 16px;
+    }
 }
 </style>
-
 </head>
-
 <body>
 
-    <!-- Navbar -->
 <nav>
     <div class="logo">
-        <img src="{{ url_for('static', filename='images/logo.png') }}" alt="AI Robot">
+        <img src="{{ url_for('static', filename='images/logo.png') }}" alt="WakeGuard Logo">
     </div>
     <ul>
-        <!-- <li><a href="{{ url_for('video') }}"><i class="fas fa-video"></i> Live Video</a></li> -->
         <li><a href="{{ url_for('home_back') }}"><i class="fas fa-home"></i> Home</a></li>
-        <li><a href="/live_feed"><i class="fas fa-video"></i>Live Feed</a></li>
+        <li><a href="{{ url_for('live_feed') }}"><i class="fas fa-video"></i> Live Feed</a></li>
         <li><a href="{{ url_for('team') }}"><i class="fas fa-users"></i> Team</a></li>
         <li><a href="{{ url_for('logs') }}"><i class="fas fa-table"></i> Logs</a></li>
         <li><a href="{{ url_for('about') }}"><i class="fas fa-info-circle"></i> About</a></li>
@@ -96,12 +291,602 @@ border-radius:10px;
     </ul>
 </nav>
 
+<div class="page">
+    <div class="header">
+        <h1><i class="fas fa-shield-alt" style="color:#4facfe;"></i> WakeGuard Live Driver Monitoring</h1>
+        <span id="statusBadge" class="badge">Idle</span>
+    </div>
 
-<h1>AI Driver Monitoring System</h1>
+    <div id="errorBox"></div>
 
-<!-- <img src="{{ url_for('video_feed') }}" width="800"> -->
-<img src="/video_feed" width="90%">
-<br><br>
+    <div class="controls">
+        <button id="startBtn" class="ctrl btn-start"><i class="fas fa-play"></i> Start Monitoring</button>
+        <button id="stopBtn" class="ctrl btn-stop" disabled><i class="fas fa-stop"></i> Stop</button>
+        <button id="recBtn" class="ctrl btn-rec" disabled><i class="fas fa-circle"></i> Record Clip</button>
+        <button id="muteBtn" class="ctrl btn-mute"><i class="fas fa-volume-up"></i> Sound On</button>
+    </div>
+
+    <div class="grid">
+        <div class="stage">
+            <video id="video" playsinline muted autoplay></video>
+            <canvas id="canvas"></canvas>
+            <div id="placeholder" class="placeholder">
+                <i class="fas fa-camera"></i>
+                <div><strong>Click "Start Monitoring"</strong> to enable your webcam and run real-time AI drowsiness detection directly in your browser.</div>
+                <div style="font-size:12px;">Your video stays on your device and is never uploaded to the server.</div>
+            </div>
+        </div>
+
+        <aside class="sidebar">
+            <div class="score-wrap">
+                <div class="score-label">
+                    <span>Attention Score</span>
+                    <strong id="scoreText">100%</strong>
+                </div>
+                <div class="score-bar">
+                    <div id="scoreFill" class="score-fill"></div>
+                </div>
+            </div>
+
+            <div class="metrics">
+                <div class="metric"><div class="k">EAR (Eyes)</div><div class="v" id="mEar">--</div></div>
+                <div class="metric"><div class="k">MAR (Mouth)</div><div class="v" id="mMar">--</div></div>
+                <div class="metric"><div class="k">Head Tilt</div><div class="v" id="mTilt">--</div></div>
+                <div class="metric"><div class="k">Drive Time</div><div class="v" id="mTime">0s</div></div>
+                <div class="metric"><div class="k">Blinks</div><div class="v" id="mBlinks">0</div></div>
+                <div class="metric"><div class="k">Eye Closed Alerts</div><div class="v" id="mEyeClosed">0</div></div>
+                <div class="metric"><div class="k">Yawns</div><div class="v" id="mYawns">0</div></div>
+                <div class="metric"><div class="k">No Face Alerts</div><div class="v" id="mNoFace">0</div></div>
+                <div class="metric" style="grid-column: span 2;"><div class="k">Hand Distraction Alerts</div><div class="v" id="mHands">0</div></div>
+            </div>
+
+            <p class="note">
+                Runs MediaPipe Face &amp; Hand Landmarker in your browser using WakeGuard's exact thresholds
+                (EAR &lt; 0.23, MAR &gt; 0.55, Head Tilt &gt; 10&deg;, 2s alert window).
+                Session stats sync automatically and are saved to <strong>Logs</strong> when you log out.
+                {% if not is_cloud %}
+                <br><span style="opacity:0.75;">Local server/Arduino mode: <a href="/video_feed" style="color:#58a6ff;">/video_feed</a></span>
+                {% endif %}
+            </p>
+        </aside>
+    </div>
+</div>
+
+<audio id="alarmAudio" src="{{ url_for('alarm_audio') }}" preload="auto" loop></audio>
+
+<script type="module">
+import {
+    FilesetResolver,
+    FaceLandmarker,
+    HandLandmarker
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs";
+
+const STATS_URL = "{{ url_for('api_session_stats') }}";
+const FACE_MODEL_LOCAL = "{{ url_for('model_asset', filename='face_landmarker.task') }}";
+const HAND_MODEL_LOCAL = "{{ url_for('model_asset', filename='hand_landmarker.task') }}";
+const FACE_MODEL_CDN = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const HAND_MODEL_CDN = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+// Exact thresholds from WakeGuard app.py
+const EAR_THRESHOLD = 0.23;
+const MAR_THRESHOLD = 0.55;
+const EYE_CLOSED_TIME = 2.0;
+const YAWN_TIME = 2.0;
+const HEAD_TILT_THRESHOLD = 10;
+const NO_FACE_TIME = 2.0;
+const PHONE_TIME = 2.0;
+
+const LEFT_EYE = [33, 160, 158, 133, 153, 144];
+const RIGHT_EYE = [362, 385, 387, 263, 373, 380];
+const MOUTH_RING = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95];
+
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const placeholder = document.getElementById("placeholder");
+const errorBox = document.getElementById("errorBox");
+const statusBadge = document.getElementById("statusBadge");
+const alarmAudio = document.getElementById("alarmAudio");
+
+const startBtn = document.getElementById("startBtn");
+const stopBtn = document.getElementById("stopBtn");
+const recBtn = document.getElementById("recBtn");
+const muteBtn = document.getElementById("muteBtn");
+
+const scoreText = document.getElementById("scoreText");
+const scoreFill = document.getElementById("scoreFill");
+const mEar = document.getElementById("mEar");
+const mMar = document.getElementById("mMar");
+const mTilt = document.getElementById("mTilt");
+const mTime = document.getElementById("mTime");
+const mBlinks = document.getElementById("mBlinks");
+const mEyeClosed = document.getElementById("mEyeClosed");
+const mYawns = document.getElementById("mYawns");
+const mNoFace = document.getElementById("mNoFace");
+const mHands = document.getElementById("mHands");
+
+let faceLandmarker = null;
+let handLandmarker = null;
+let stream = null;
+let running = false;
+let rafId = null;
+let syncTimer = null;
+let muted = false;
+let alarmPlaying = false;
+let mediaRecorder = null;
+let recordedChunks = [];
+
+// Monitoring state
+let startTimeSec = 0;
+let closedStart = null;
+let noFaceStart = null;
+let yawnStart = null;
+let phoneStart = null;
+let attentionScore = 100;
+let blinkCount = 0;
+let eyeClosedCount = 0;
+let yawnCount = 0;
+let noFaceCount = 0;
+let handDistractionCount = 0;
+let driveTime = 0;
+let blinkCountStatus = false;
+let eyeClosedEvent = false;
+let yawnState = false;
+let faceMissingEvent = false;
+let handState = false;
+let lastVideoTime = -1;
+
+function showError(msg) {
+    errorBox.textContent = msg;
+    errorBox.style.display = "block";
+}
+
+function clearError() {
+    errorBox.style.display = "none";
+}
+
+function setBadge(text, level) {
+    statusBadge.textContent = text;
+    statusBadge.className = "badge" + (level ? " " + level : "");
+}
+
+function dist(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function computeEAR(landmarks, eye, w, h) {
+    const pts = eye.map(i => ({ x: landmarks[i].x * w, y: landmarks[i].y * h }));
+    const A = dist(pts[1], pts[5]);
+    const B = dist(pts[2], pts[4]);
+    const C = dist(pts[0], pts[3]);
+    return C > 0 ? (A + B) / (2 * C) : 0;
+}
+
+function computeMAR(landmarks, w, h) {
+    const top = { x: landmarks[13].x * w, y: landmarks[13].y * h };
+    const bottom = { x: landmarks[14].x * w, y: landmarks[14].y * h };
+    const left = { x: landmarks[78].x * w, y: landmarks[78].y * h };
+    const right = { x: landmarks[308].x * w, y: landmarks[308].y * h };
+    const width = dist(left, right);
+    return width > 0 ? dist(top, bottom) / width : 0;
+}
+
+function computeHeadTilt(landmarks, w, h) {
+    const leftEye = { x: landmarks[33].x * w, y: landmarks[33].y * h };
+    const rightEye = { x: landmarks[263].x * w, y: landmarks[263].y * h };
+    return (Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x) * 180) / Math.PI;
+}
+
+function drawLoop(landmarks, indices, w, h, color) {
+    ctx.beginPath();
+    indices.forEach((idx, i) => {
+        // Mirror x coordinate to match mirrored webcam draw
+        const x = (1 - landmarks[idx].x) * w;
+        const y = landmarks[idx].y * h;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+}
+
+function updateAlarm(shouldRing) {
+    if (shouldRing && !muted) {
+        if (!alarmPlaying) {
+            alarmAudio.play().then(() => { alarmPlaying = true; }).catch(() => {});
+        }
+    } else if (alarmPlaying) {
+        alarmAudio.pause();
+        alarmAudio.currentTime = 0;
+        alarmPlaying = false;
+    }
+}
+
+function syncStats(useBeacon = false) {
+    const payload = JSON.stringify({
+        blink_count: blinkCount,
+        eye_closed_count: eyeClosedCount,
+        yawn_count: yawnCount,
+        no_face_count: noFaceCount,
+        hand_distraction_count: handDistractionCount,
+        drive_time: driveTime
+    });
+    if (useBeacon && navigator.sendBeacon) {
+        navigator.sendBeacon(STATS_URL, new Blob([payload], { type: "application/json" }));
+        return;
+    }
+    fetch(STATS_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        keepalive: useBeacon
+    }).catch(() => {});
+}
+
+async function initModels() {
+    if (faceLandmarker && handLandmarker) return;
+    setBadge("Loading AI models...", "warn");
+    const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm"
+    );
+
+    if (!faceLandmarker) {
+        try {
+            faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+                baseOptions: { modelAssetPath: FACE_MODEL_LOCAL },
+                runningMode: "VIDEO",
+                numFaces: 1
+            });
+        } catch {
+            faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+                baseOptions: { modelAssetPath: FACE_MODEL_CDN },
+                runningMode: "VIDEO",
+                numFaces: 1
+            });
+        }
+    }
+
+    if (!handLandmarker) {
+        try {
+            handLandmarker = await HandLandmarker.createFromOptions(vision, {
+                baseOptions: { modelAssetPath: HAND_MODEL_LOCAL },
+                runningMode: "VIDEO",
+                numHands: 2
+            });
+        } catch {
+            handLandmarker = await HandLandmarker.createFromOptions(vision, {
+                baseOptions: { modelAssetPath: HAND_MODEL_CDN },
+                runningMode: "VIDEO",
+                numHands: 2
+            });
+        }
+    }
+}
+
+function resetCounters() {
+    startTimeSec = performance.now() / 1000;
+    closedStart = null;
+    noFaceStart = null;
+    yawnStart = null;
+    phoneStart = null;
+    attentionScore = 100;
+    blinkCount = 0;
+    eyeClosedCount = 0;
+    yawnCount = 0;
+    noFaceCount = 0;
+    handDistractionCount = 0;
+    driveTime = 0;
+    blinkCountStatus = false;
+    eyeClosedEvent = false;
+    yawnState = false;
+    faceMissingEvent = false;
+    handState = false;
+    lastVideoTime = -1;
+}
+
+function renderFrame() {
+    if (!running) return;
+    if (video.readyState < 2) {
+        rafId = requestAnimationFrame(renderFrame);
+        return;
+    }
+
+    const w = video.videoWidth || 640;
+    const h = video.videoHeight || 480;
+    if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+    }
+
+    // Draw mirrored webcam frame
+    ctx.save();
+    ctx.translate(w, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, w, h);
+    ctx.restore();
+
+    const nowMs = performance.now();
+    const nowSec = nowMs / 1000;
+    driveTime = Math.floor(nowSec - startTimeSec);
+
+    let faceResult = null;
+    let handResult = null;
+    if (video.currentTime !== lastVideoTime) {
+        lastVideoTime = video.currentTime;
+        faceResult = faceLandmarker.detectForVideo(video, nowMs);
+        handResult = handLandmarker.detectForVideo(video, nowMs);
+    }
+
+    let critical = false;
+    let status = "ALERT";
+    let statusColor = "#2ea043";
+    let badgeLevel = "ok";
+
+    if (faceResult) {
+        if (faceResult.faceLandmarks && faceResult.faceLandmarks.length > 0) {
+            noFaceStart = null;
+            faceMissingEvent = false;
+            const lm = faceResult.faceLandmarks[0];
+
+            const ear = (computeEAR(lm, LEFT_EYE, w, h) + computeEAR(lm, RIGHT_EYE, w, h)) / 2;
+            const mar = computeMAR(lm, w, h);
+            const tilt = computeHeadTilt(lm, w, h);
+
+            mEar.textContent = ear.toFixed(2);
+            mMar.textContent = mar.toFixed(2);
+            mTilt.textContent = tilt.toFixed(1) + "\u00B0";
+
+            drawLoop(lm, LEFT_EYE, w, h, ear < EAR_THRESHOLD ? "#ff4d4f" : "#58a6ff");
+            drawLoop(lm, RIGHT_EYE, w, h, ear < EAR_THRESHOLD ? "#ff4d4f" : "#58a6ff");
+            drawLoop(lm, MOUTH_RING, w, h, mar > MAR_THRESHOLD ? "#ffa657" : "#3fb950");
+
+            if (handResult && handResult.landmarks && handResult.landmarks.length > 0) {
+                for (const hlm of handResult.landmarks) {
+                    ctx.fillStyle = "#d2a8ff";
+                    for (const pt of hlm) {
+                        ctx.beginPath();
+                        ctx.arc((1 - pt.x) * w, pt.y * h, 3, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+                if (phoneStart === null) {
+                    phoneStart = nowSec;
+                } else if (nowSec - phoneStart > PHONE_TIME) {
+                    if (!handState) {
+                        handDistractionCount += 1;
+                        handState = true;
+                    }
+                    status = "HAND DISTRACTION";
+                    statusColor = "#d2a8ff";
+                    badgeLevel = "warn";
+                    attentionScore -= 3;
+                }
+            } else {
+                phoneStart = null;
+                handState = false;
+            }
+
+            if (mar > MAR_THRESHOLD) {
+                if (!yawnState) {
+                    yawnCount += 1;
+                    yawnState = true;
+                }
+                if (yawnStart === null) {
+                    yawnStart = nowSec;
+                } else if (nowSec - yawnStart > YAWN_TIME) {
+                    status = "YAWNING";
+                    statusColor = "#ffa657";
+                    badgeLevel = "warn";
+                    attentionScore -= 2;
+                }
+            } else {
+                yawnState = false;
+                yawnStart = null;
+            }
+
+            if (Math.abs(tilt) > HEAD_TILT_THRESHOLD) {
+                status = "HEAD TILT";
+                statusColor = "#58a6ff";
+                badgeLevel = "warn";
+                attentionScore -= 1;
+            }
+
+            if (ear < EAR_THRESHOLD) {
+                if (!blinkCountStatus) {
+                    blinkCount += 1;
+                    blinkCountStatus = true;
+                }
+                if (closedStart === null) {
+                    closedStart = nowSec;
+                } else if (nowSec - closedStart > EYE_CLOSED_TIME) {
+                    if (!eyeClosedEvent) {
+                        eyeClosedCount += 1;
+                        eyeClosedEvent = true;
+                    }
+                    status = "EYE CLOSED";
+                    statusColor = "#ff4d4f";
+                    badgeLevel = "danger";
+                    attentionScore -= 4;
+                    critical = true;
+                }
+            } else {
+                closedStart = null;
+                blinkCountStatus = false;
+                eyeClosedEvent = false;
+            }
+        } else {
+            mEar.textContent = "--";
+            mMar.textContent = "--";
+            mTilt.textContent = "--";
+            if (noFaceStart === null) {
+                noFaceStart = nowSec;
+            } else if (nowSec - noFaceStart > NO_FACE_TIME) {
+                if (!faceMissingEvent) {
+                    noFaceCount += 1;
+                    faceMissingEvent = true;
+                }
+                status = "NO DRIVER DETECTED";
+                statusColor = "#ff4d4f";
+                badgeLevel = "danger";
+                attentionScore -= 6;
+                critical = true;
+            }
+        }
+
+        attentionScore = Math.max(0, Math.min(100, attentionScore));
+        if (!critical && attentionScore < 100) {
+            attentionScore = Math.min(100, attentionScore + 0.5);
+        }
+
+        updateAlarm(critical);
+        setBadge(status, badgeLevel);
+    }
+
+    if (alarmPlaying) {
+        ctx.fillStyle = "rgba(255, 0, 0, 0.35)";
+        ctx.fillRect(0, 0, w, h);
+    }
+
+    // Canvas HUD overlay
+    ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+    ctx.fillRect(16, 16, 260, 74);
+    ctx.fillStyle = statusColor;
+    ctx.font = "bold 20px Segoe UI, sans-serif";
+    ctx.fillText(statusBadge.textContent, 28, 44);
+    ctx.fillStyle = "#fff";
+    ctx.font = "14px Segoe UI, sans-serif";
+    ctx.fillText(`Attention: ${Math.round(attentionScore)}%`, 28, 66);
+    ctx.fillStyle = "#333";
+    ctx.fillRect(28, 72, 232, 8);
+    ctx.fillStyle = attentionScore > 65 ? "#2ea043" : attentionScore > 35 ? "#d29922" : "#f85149";
+    ctx.fillRect(28, 72, (attentionScore / 100) * 232, 8);
+
+    // Update sidebar
+    scoreText.textContent = Math.round(attentionScore) + "%";
+    scoreFill.style.width = attentionScore + "%";
+    scoreFill.style.backgroundColor = attentionScore > 65 ? "#2ea043" : attentionScore > 35 ? "#d29922" : "#f85149";
+    mTime.textContent = driveTime + "s";
+    mBlinks.textContent = blinkCount;
+    mEyeClosed.textContent = eyeClosedCount;
+    mYawns.textContent = yawnCount;
+    mNoFace.textContent = noFaceCount;
+    mHands.textContent = handDistractionCount;
+
+    rafId = requestAnimationFrame(renderFrame);
+}
+
+async function startMonitoring() {
+    clearError();
+    startBtn.disabled = true;
+    try {
+        // Unlock audio playback on user gesture
+        alarmAudio.play().then(() => { alarmAudio.pause(); alarmAudio.currentTime = 0; }).catch(() => {});
+        await initModels();
+        stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        placeholder.style.display = "none";
+        resetCounters();
+        running = true;
+        stopBtn.disabled = false;
+        recBtn.disabled = false;
+        setBadge("ALERT", "ok");
+        syncTimer = setInterval(() => syncStats(false), 3000);
+        renderFrame();
+    } catch (err) {
+        startBtn.disabled = false;
+        setBadge("Idle", "");
+        showError("Could not start webcam or AI models: " + (err && err.message ? err.message : err));
+    }
+}
+
+function stopRecordingIfActive() {
+    if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+    }
+}
+
+function stopMonitoring() {
+    running = false;
+    stopRecordingIfActive();
+    updateAlarm(false);
+    if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+    }
+    if (syncTimer) {
+        clearInterval(syncTimer);
+        syncTimer = null;
+    }
+    syncStats(false);
+    if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+    }
+    video.srcObject = null;
+    placeholder.style.display = "flex";
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+    recBtn.disabled = true;
+    setBadge("Stopped", "");
+}
+
+function toggleRecording() {
+    if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+        return;
+    }
+    if (!canvas.captureStream || !window.MediaRecorder) {
+        showError("Browser recording is not supported in this browser.");
+        return;
+    }
+    recordedChunks = [];
+    const recStream = canvas.captureStream(20);
+    const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+        ? "video/webm;codecs=vp9"
+        : "video/webm";
+    mediaRecorder = new MediaRecorder(recStream, { mimeType: mime });
+    mediaRecorder.ondataavailable = e => {
+        if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+    };
+    mediaRecorder.onstop = () => {
+        recBtn.classList.remove("recording");
+        recBtn.innerHTML = '<i class="fas fa-circle"></i> Record Clip';
+        if (recordedChunks.length > 0) {
+            const blob = new Blob(recordedChunks, { type: mime });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `wakeguard-${new Date().toISOString().replace(/[:.]/g, "-")}.webm`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+        }
+    };
+    mediaRecorder.start();
+    recBtn.classList.add("recording");
+    recBtn.innerHTML = '<i class="fas fa-stop-circle"></i> Stop &amp; Download Clip';
+}
+
+startBtn.addEventListener("click", startMonitoring);
+stopBtn.addEventListener("click", stopMonitoring);
+recBtn.addEventListener("click", toggleRecording);
+muteBtn.addEventListener("click", () => {
+    muted = !muted;
+    muteBtn.innerHTML = muted
+        ? '<i class="fas fa-volume-mute"></i> Muted'
+        : '<i class="fas fa-volume-up"></i> Sound On';
+    if (muted) updateAlarm(false);
+});
+
+window.addEventListener("pagehide", () => {
+    if (running) syncStats(true);
+});
+</script>
 
 {% if session.get('monitor_session_id') %}
 <script>
@@ -111,7 +896,6 @@ border-radius:10px;
     var stopUrl = "{{ url_for('recording_stop') }}";
     var payload = JSON.stringify({ session_id: sessionId });
 
-    // heartbeat while this page is open: keeps the server-side recording alive
     setInterval(function () {
         fetch(heartbeatUrl, {
             method: "POST",
@@ -120,7 +904,6 @@ border-radius:10px;
         }).catch(function () {});
     }, 5000);
 
-    // best-effort instant stop when the tab is closed or the page is left
     window.addEventListener("pagehide", function () {
         if (navigator.sendBeacon) {
             navigator.sendBeacon(stopUrl, new Blob([payload], { type: "text/plain" }));
@@ -136,7 +919,6 @@ border-radius:10px;
 })();
 </script>
 {% endif %}
-
 
 </body>
 </html>
